@@ -15,6 +15,7 @@
 #include "geometry/box.hpp"
 #include "geometry/point.hpp"
 #include "numeric/numeric.hpp"
+#include "symbolic/expression.hpp"
 #include "symbolic/space.hpp"
 #include "utility/container.hpp"
 #include "utility/macros.hpp"
@@ -55,6 +56,104 @@ class VariableInterval {
 };
 
 typedef VariableInterval<Real> RealVariableInterval;
+
+//! \ingroup SymbolicModule
+//! \brief An interval range for a real variable.
+template<class UB>
+class VariableLowerInterval
+    : public DeclareExpressionOperations<Kleenean> {
+    typedef NegationType<UB> LB;
+    RealVariable _variable;
+    LB _lower;
+
+  public:
+    template<class U>
+        requires Constructible<UB, U>
+    VariableLowerInterval(const VariableLowerInterval<U>& lv)
+        : VariableLowerInterval<UB>(UB(lv.lower_bound()), lv.variable()) {}
+    VariableLowerInterval(const LB& l, const RealVariable& v) : _variable(v), _lower(l) {}
+    operator VariableInterval<UB>() const { return VariableInterval<UB>(_lower, _variable, +infinity); }
+    LB lower_bound() const { return _lower; }
+    const RealVariable& variable() const { return _variable; }
+    operator Expression<Kleenean>() const {
+        static_assert(Same<UB, Real>);
+        return (Real(this->_lower) <= RealExpression(this->_variable));
+    };
+    friend OutputStream& operator<<(OutputStream& os, const VariableLowerInterval<UB>& elivl) {
+        return os << elivl._lower << "<=" << elivl._variable;
+    }
+};
+
+/** @brief Represent an upper bound on a named real variable. */
+template<class UB>
+class VariableUpperInterval
+    : public DeclareExpressionOperations<Kleenean> {
+    typedef NegationType<UB> LB;
+    RealVariable _variable;
+    UB _upper;
+
+  public:
+    VariableUpperInterval(const RealVariable& v, const UB& u) : _variable(v), _upper(u) {}
+    operator VariableInterval<UB>() const { return VariableInterval<UB>(-infinity, _variable, _upper); }
+    const RealVariable& variable() const { return _variable; }
+    UB upper_bound() const { return _upper; }
+    operator Expression<Kleenean>() const {
+        static_assert(Same<UB, Real>);
+        return (RealExpression(this->_variable) <= Real(this->_upper));
+    }
+    friend OutputStream& operator<<(OutputStream& os, const VariableUpperInterval<UB>& euivl) {
+        return os << euivl._variable << "<=" << euivl._upper;
+    }
+};
+
+typedef VariableLowerInterval<Real> RealVariableLowerInterval;
+typedef VariableUpperInterval<Real> RealVariableUpperInterval;
+
+template<class UB>
+inline VariableInterval<UB> operator<=(const VariableLowerInterval<UB>& lv, const UnaryPlusType<UB>& u) {
+    return VariableInterval<UB>(lv.lower_bound(), lv.variable(), u);
+}
+template<class UB>
+inline VariableInterval<UB> operator>=(const UnaryPlusType<UB>& u, const VariableLowerInterval<UB>& lv) {
+    return VariableInterval<UB>(lv.lower_bound(), lv.variable(), u);
+}
+template<class UB>
+inline VariableInterval<UB> operator<=(const UnaryMinusType<UB>& l, const VariableUpperInterval<UB>& vu) {
+    return VariableInterval<UB>(l, vu.variable(), vu.upper_bound());
+}
+template<class UB>
+inline VariableInterval<UB> operator>=(const VariableUpperInterval<UB>& vu, const UnaryMinusType<UB>& l) {
+    return VariableInterval<UB>(l, vu.variable(), vu.upper_bound());
+}
+
+inline VariableLowerInterval<Real> operator<=(const Real& l, const RealVariable& v) {
+    return VariableLowerInterval<Real>(l, v);
+}
+inline VariableLowerInterval<Real> operator>=(const RealVariable& v, const Real& l) {
+    return VariableLowerInterval<Real>(l, v);
+}
+inline VariableUpperInterval<Real> operator<=(const RealVariable& v, const Real& u) {
+    return VariableUpperInterval<Real>(v, u);
+}
+inline VariableUpperInterval<Real> operator>=(const Real& u, const RealVariable& v) {
+    return VariableUpperInterval<Real>(v, u);
+}
+inline VariableInterval<Real> operator==(const RealVariable& v, const Real& x) {
+    return VariableInterval<Real>(x, v, x);
+}
+inline VariableInterval<Real> operator==(const Real& x, const RealVariable& v) {
+    return VariableInterval<Real>(x, v, x);
+}
+inline VariableInterval<Real> operator<=(const VariableLowerInterval<Real>& lv, const Real& u) {
+    return VariableInterval<Real>(lv.lower_bound(), lv.variable(), u);
+}
+
+inline VariableLowerInterval<FloatDP> operator<=(const FloatDP& l, const RealVariable& v) { return VariableLowerInterval<FloatDP>(l, v); }
+inline VariableLowerInterval<Dyadic> operator<=(const Dyadic& l, const RealVariable& v) { return VariableLowerInterval<Dyadic>(l, v); }
+inline VariableLowerInterval<Dyadic> operator<=(const Int& l, const RealVariable& v) { return VariableLowerInterval<Dyadic>(l, v); }
+
+inline VariableLowerInterval<Double> operator<=(const Double& l, const RealVariable& v) { return VariableLowerInterval<Double>(l, v); }
+
 
 //! \ingroup SymbolicModule
 //! \brief An point defining values for a collection of real variables.
