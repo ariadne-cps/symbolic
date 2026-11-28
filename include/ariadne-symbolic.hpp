@@ -33,6 +33,7 @@
 #include "symbolic/expression.hpp"
 #include "symbolic/space.hpp"
 #include "symbolic/variable.hpp"
+#include "symbolic/variable_domains.hpp"
 
 #include "ariadne-function.hpp"
 
