@@ -31,7 +31,7 @@ def test_symbolic_variable_domains():
     upper = x <= Real(1)
     interval = lower & upper
     assert isinstance(interval, RealVariableInterval)
-    assert interval.variable() == x
+    assert str(interval.variable()) == str(x)
     assert str(ContinuousPredicate(lower))
     assert str(ContinuousPredicate(upper))
     assert str(RealVariablesBox({x: (0, 1)}))
