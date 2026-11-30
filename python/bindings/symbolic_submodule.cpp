@@ -478,7 +478,7 @@ Void export_variable_domains(pybind11::module& module) {
     pybind11::class_<RealVariableLowerInterval> real_variable_lower_interval_class(module, "RealVariableLowerInterval");
     real_variable_lower_interval_class.def(pybind11::init<Real, RealVariable>());
     real_variable_lower_interval_class.def("__str__", &__cstr__<RealVariableLowerInterval>);
-    real_variable_lower_interval_class.def("__bool__", [](const RealVariableLowerInterval &) { ARIADNE_THROW(std::runtime_error, "RealVariableLowerInterval.__bool__(self)", "Cannot convert RealVariableLowerInterval to bool"); });
+    real_variable_lower_interval_class.def("__bool__", [](const RealVariableLowerInterval&) { ARIADNE_THROW(std::runtime_error, "RealVariableLowerInterval.__bool__(self)", "Cannot convert RealVariableLowerInterval to bool"); });
 
     // These conversions belong to the set layer, which owns the interval types.
     auto continuous_predicate_class = pybind11::reinterpret_borrow<pybind11::class_<ContinuousPredicate>>(module.attr("ContinuousPredicate"));
@@ -490,12 +490,12 @@ Void export_variable_domains(pybind11::module& module) {
     pybind11::class_<RealVariableUpperInterval> real_variable_upper_interval_class(module, "RealVariableUpperInterval");
     real_variable_upper_interval_class.def(pybind11::init<RealVariable, Real>());
     real_variable_upper_interval_class.def("__str__", &__cstr__<RealVariableUpperInterval>);
-    real_variable_upper_interval_class.def("__bool__", [](const RealVariableUpperInterval &) { ARIADNE_THROW(std::runtime_error, "RealVariableUpperInterval.__bool__(self)", "Cannot convert RealVariableUpperInterval to bool"); });
+    real_variable_upper_interval_class.def("__bool__", [](const RealVariableUpperInterval&) { ARIADNE_THROW(std::runtime_error, "RealVariableUpperInterval.__bool__(self)", "Cannot convert RealVariableUpperInterval to bool"); });
 
     real_variable_class.def("__le__", &__le__<Real, RealVariable, Return<RealVariableLowerInterval>>);
     real_variable_class.def("__ge__", &__ge__<RealVariable, Real, Return<RealVariableLowerInterval>>);
     real_variable_class.def("__le__", &__le__<RealVariable, Real, Return<RealVariableUpperInterval>>);
-    real_variable_class.def("__or__", [](const RealVariable &x, RealInterval ivl) { return RealVariableInterval(x, ivl); });
+    real_variable_class.def("__or__", [](const RealVariable& x, RealInterval ivl) { return RealVariableInterval(x, ivl); });
     real_variable_class.def("__lshift__", &__eq__<RealVariable, Real, Return<RealVariableInterval>>);
 
     real_variable_lower_interval_class.def("__le__", &__le__<RealVariableLowerInterval, Real, Return<RealVariableInterval>>);
@@ -523,8 +523,8 @@ Void export_variable_domains(pybind11::module& module) {
     real_variables_box_class.def(pybind11::init([](pybind11::dict dct) { return RealVariablesBox(pybind11::cast<Map<RealVariable, RealInterval>>(dct)); }));
     real_variables_box_class.def(pybind11::init<Map<RealVariable, RealInterval>>());
     real_variables_box_class.def(pybind11::init<List<RealVariableInterval>>());
-    real_variables_box_class.def("size", [](const RealVariablesBox &box) { return box.variables().size(); });
-    real_variables_box_class.def("__len__", [](const RealVariablesBox &box) { return box.variables().size(); });
+    real_variables_box_class.def("size", [](const RealVariablesBox& box) { return box.variables().size(); });
+    real_variables_box_class.def("__len__", [](const RealVariablesBox& box) { return box.variables().size(); });
     real_variables_box_class.def("is_empty", &RealVariablesBox::is_empty);
     real_variables_box_class.def("euclidean_set", &RealVariablesBox::euclidean_set);
     real_variables_box_class.def("__getitem__", &RealVariablesBox::operator[]);
