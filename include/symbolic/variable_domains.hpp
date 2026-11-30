@@ -154,7 +154,6 @@ inline VariableLowerInterval<Dyadic> operator<=(const Int& l, const RealVariable
 
 inline VariableLowerInterval<Double> operator<=(const Double& l, const RealVariable& v) { return VariableLowerInterval<Double>(l, v); }
 
-
 //! \ingroup SymbolicModule
 //! \brief An point defining values for a collection of real variables.
 template<class X>
@@ -231,9 +230,11 @@ class VariablesBox {
     decltype(auto) is_empty() const {
         using Result = decltype(declval<IntervalType>().is_empty());
         Result result = false;
-        for (const auto& entry : _bnds) {
+        for (const auto& entry: _bnds) {
             result = result or entry.second.is_empty();
-            if (definitely(result)) { return result; }
+            if (definitely(result)) {
+                return result;
+            }
         }
         return result;
     }
