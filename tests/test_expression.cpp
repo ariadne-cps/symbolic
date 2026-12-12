@@ -54,7 +54,6 @@
 using namespace Ariadne;
 
 typedef ElementaryAlgebra<Real> RealElementaryAlgebra;
-typedef ElementaryAlgebra<EffectiveNumber> EffectiveElementaryAlgebra;
 typedef SymbolicAlgebra<EffectiveNumber> EffectiveSymbolicAlgebra;
 
 namespace {
@@ -148,7 +147,7 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(make_function(space, substituted)(point), FloatDPBounds(8, dp));
         ARIADNE_TESTING_EXPECT_SAME(make_function(space, derivative(applied, x))(point), FloatDPBounds(2, dp));
         ARIADNE_TESTING_EXPECT_SAME(make_function(space, derivative(applied, y))(point), FloatDPBounds(8, dp));
-        const RealValuation valuation({x = Real(2), y = Real(3)});
+        const RealValuation valuation(List<Assignment<RealVariable, Real>>{x = Real(2), y = Real(3)});
         ARIADNE_TESTING_EXPECT_SAME(evaluate(applied, valuation), Real(20));
         std::ostringstream written;
         written << -applied * (applied + 1);
