@@ -180,10 +180,15 @@ struct FunctionApplication {
 template<class T, class X>
 Vector<X> evaluate(const Expression<Vector<T>>& e, const Map<Identifier, X>& x);
 
+// Keep Function call overload resolution in expression.cpp, where all
+// supported Function argument types are complete (including Taylor models).
+Real evaluate_application(const FunctionApplication<Real>& app, const Map<Identifier, Real>& values);
+RealVector evaluate_application(const FunctionApplication<RealVector>& app, const Map<Identifier, Real>& values);
+
 template<class R, class T, class A>
 R evaluate_as(const FunctionApplication<T>& app, const Map<Identifier, A>& values) {
     if constexpr (Same<A, Real> && Same<R, T>) {
-        return app.function(evaluate(app.argument, values));
+        return evaluate_application(app, values);
     } else {
         throw std::invalid_argument("Function application requires a real valuation");
     }

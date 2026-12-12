@@ -371,6 +371,14 @@ const FunctionApplication<R>& application_node(const Expression<R>& e) {
 
 } // namespace
 
+Real evaluate_application(const FunctionApplication<Real>& app, const Map<Identifier, Real>& values) {
+    return app.function(evaluate(app.argument, values));
+}
+
+RealVector evaluate_application(const FunctionApplication<RealVector>& app, const Map<Identifier, Real>& values) {
+    return app.function(evaluate(app.argument, values));
+}
+
 Expression<Real> apply(const EffectiveScalarMultivariateFunction& f, const Expression<RealVector>& argument) {
     return make_application<Real>(f, argument);
 }
