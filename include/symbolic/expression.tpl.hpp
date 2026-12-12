@@ -29,6 +29,9 @@
 #include "algebra/algebra.hpp"
 #include "algebra/algebra_wrapper.hpp"
 #include "function/formula.hpp"
+#include "function/function.hpp"
+#include <functional>
+#include <stdexcept>
 #include "numeric/operators.tpl.hpp"
 #include "symbolic/assignment.hpp"
 #include "symbolic/constant.hpp"
@@ -162,6 +165,56 @@ struct SymbolicTypedef<Real(RealVector, SizeType)> {
     typedef Symbolic<OperatorType<Real(RealVector, SizeType)>, Expression<RealVector>, SizeType> Type;
 };
 
+/** @brief Internal opaque application node with an immutable Function handle.
+ *
+ * The result type is Real or RealVector; the argument remains a vector
+ * expression, including nested applications and shared subexpressions.
+ */
+template<class R>
+    requires (Same<R, Real> || Same<R, RealVector>)
+struct FunctionApplication {
+    Function<EffectiveTag, R(RealVector)> function;
+    Expression<RealVector> argument;
+};
+
+template<class T, class X>
+Vector<X> evaluate(const Expression<Vector<T>>& e, const Map<Identifier, X>& x);
+
+template<class R, class T, class A>
+R evaluate_as(const FunctionApplication<T>& app, const Map<Identifier, A>& values) {
+    if constexpr (Same<A, Real> && Same<R, T>) {
+        return app.function(evaluate(app.argument, values));
+    } else {
+        throw std::invalid_argument("Function application requires a real valuation");
+    }
+}
+
+template<class R>
+Set<UntypedVariable> _arguments(const FunctionApplication<R>& app) {
+    return app.argument.arguments();
+}
+
+template<class R>
+Bool identical(const FunctionApplication<R>& a, const FunctionApplication<R>& b) {
+    return a.function.raw_pointer() == b.function.raw_pointer() && identical(a.argument, b.argument);
+}
+
+template<class R, class VARS>
+Bool is_constant_in(const FunctionApplication<R>& app, const VARS& vars) {
+    return is_constant_in(app.argument, vars);
+}
+
+template<class R, class VARS>
+Bool is_affine_in(const FunctionApplication<R>& app, const VARS& vars) {
+    // An opaque function need not be affine; independence is sufficient.
+    return is_constant_in(app, vars);
+}
+
+template<class R, class VARS>
+Bool is_polynomial_in(const FunctionApplication<R>& app, const VARS& vars) {
+    return is_constant_in(app, vars);
+}
+
 template<class T>
 struct ExpressionVariantTypedef;
 template<class T>
@@ -186,7 +239,7 @@ struct ExpressionVariantTypedef<Real> {
                     SymbolicType<Real(Real, Integer)>,
                     // Symbolic<OperatorType<Real(Real,Integer)>,
                     // Symbolic<OperatorType<Real(RealVector,SizeType)>,RealVector,SizeType>,
-                    SymbolicType<Real(RealVector, SizeType)>>
+                    SymbolicType<Real(RealVector, SizeType)>, FunctionApplication<Real>>
         Type;
 };
 
@@ -196,7 +249,7 @@ struct ExpressionVariantTypedef<RealVector> {
                     // Variables<Real>,
                     Vector<Expression<Real>>,
                     SymbolicType<RealVector(RealVector)>, SymbolicType<RealVector(RealVector, RealVector)>,
-                    SymbolicType<RealVector(Real, RealVector)>, SymbolicType<RealVector(RealVector, Real)>>
+                    SymbolicType<RealVector(Real, RealVector)>, SymbolicType<RealVector(RealVector, Real)>, FunctionApplication<RealVector>>
         Type;
 };
 
@@ -228,6 +281,10 @@ template<class OP, class... AS>
 inline OP _op_impl(const Symbolic<OP, AS...>& s) { return s._op; }
 template<class T>
 inline Vec _op_impl(const Vector<T>&) { return Vec(); }
+template<class R>
+Operator _op_impl(const FunctionApplication<R>&) {
+    throw std::logic_error("A Function application has no elementary OperatorCode");
+}
 } // namespace
 
 template<class T, class... TS>
@@ -316,6 +373,15 @@ Expression<T> Expression<T>::variable(const Identifier& v) {
 }
 
 template<class T>
+Bool Expression<T>::is_application() const {
+    if constexpr (Same<T, Real>) {
+        return std::holds_alternative<FunctionApplication<Real>>(this->node_ref());
+    } else {
+        return false;
+    }
+}
+
+template<class T>
 Operator Expression<T>::op() const {
     return this->node_ptr()->op();
 }
@@ -395,19 +461,40 @@ OutputStream& Expression<T>::_write(OutputStream& os) const {
 
 template<class T>
 OutputStream& OperationExpressionWriter::_write(OutputStream& os, const Expression<T>& e) const {
-    e.node_ref().accept([this, &os](auto expr) { OperationSymbolicWriter(*this)._write(os, expr); });
+    e.node_ref().accept([this, &os](auto expr) {
+        if constexpr (Same<decltype(expr), FunctionApplication<Real>> ||
+                      Same<decltype(expr), FunctionApplication<RealVector>>) {
+            os << "apply(" << expr.function << "," << expr.argument << ")";
+        } else {
+            OperationSymbolicWriter(*this)._write(os, expr);
+        }
+    });
     return os;
 }
 
 template<class T>
 OutputStream& OperatorExpressionWriter::_write(OutputStream& os, const Expression<T>& e) const {
-    e.node_ref().accept([this, &os](auto expr) { OperatorSymbolicWriter(*this)._write(os, expr); });
+    e.node_ref().accept([this, &os](auto expr) {
+        if constexpr (Same<decltype(expr), FunctionApplication<Real>> ||
+                      Same<decltype(expr), FunctionApplication<RealVector>>) {
+            os << "apply(" << expr.function << "," << expr.argument << ")";
+        } else {
+            OperatorSymbolicWriter(*this)._write(os, expr);
+        }
+    });
     return os;
 }
 
 template<class T>
 OutputStream& OperationExpressionWriter::_write(OutputStream& os, const Expression<Vector<T>>& e) const {
-    e.node_ref().accept([this, &os](auto expr) { OperationSymbolicWriter(*this)._write(os, expr); });
+    e.node_ref().accept([this, &os](auto expr) {
+        if constexpr (Same<decltype(expr), FunctionApplication<Real>> ||
+                      Same<decltype(expr), FunctionApplication<RealVector>>) {
+            os << "apply(" << expr.function << "," << expr.argument << ")";
+        } else {
+            OperationSymbolicWriter(*this)._write(os, expr);
+        }
+    });
     return os;
 }
 
@@ -556,6 +643,10 @@ template<class T>
 Bool component_is_constant_in(const Expression<Vector<T>>& e, SizeType i, const Set<Variable<T>>& spc);
 
 namespace {
+template<class I, class VARS>
+inline Bool _component_is_constant_in_impl(const FunctionApplication<RealVector>& app, I, const VARS& vars) {
+    return is_constant_in(app, vars);
+}
 template<class E, class I, class VARS>
 inline Bool _component_is_constant_in_impl(const Vector<E>& ve, I i, VARS const& vars) {
     return is_constant_in(ve[i], vars);
@@ -593,6 +684,7 @@ Bool component_is_constant_in(const Expression<Vector<T>>& e, SizeType i, const 
 }
 
 namespace {
+inline SizeType _size_impl(const FunctionApplication<RealVector>& app) { return app.function.result_size(); }
 inline SizeType _size_impl(const Constant<Vector<Real>>& vc) { return vc.size(); }
 inline SizeType _size_impl(const Variable<Vector<Real>>& vv) { return vv.size(); }
 inline SizeType _size_impl(const Vector<Expression<Real>>& ve) { return ve.size(); }
@@ -607,6 +699,10 @@ SizeType _size_impl(const Symbolic<OP, Expression<Vector<Real>>, Expression<Real
 } // namespace
 
 namespace {
+template<class X, class Y>
+Expression<X> _substitute_impl(const FunctionApplication<X>& app, const Variable<Y>& v, const Expression<Y>& s) {
+    return Ariadne::apply(app.function, substitute(app.argument, v, s));
+}
 template<class X, class Y>
 Expression<X> _substitute_impl(const Constant<X>& c, const Variable<Y>&, const Expression<Y>&) { return c; }
 template<class X, class Y>
@@ -690,7 +786,10 @@ Bool identical(const Expression<T>& e1, const Expression<T>& e2) {
     if (e1.node_raw_ptr() == e2.node_raw_ptr()) {
         return true;
     }
-    if (e1.op() != e2.op()) {
+    if (e1.node_ref().index() != e2.node_ref().index()) {
+        return false;
+    }
+    if (e1.has_operator() && e1.op() != e2.op()) {
         return false;
     }
     return e1.node_ref().accept([&e2](auto e1n) { return e2.node_ref().accept([&e1n](auto e2n) { return _identical_dispatch(e1n, e2n); }); });
@@ -732,6 +831,10 @@ inline E simplify_variant(const ExpressionVariantType<T>& e) {
     return e.accept([](auto en) { return _simplify_node<E>(en); });
 }
 
+template<class E, class R>
+inline E _simplify_node(const FunctionApplication<R>& app) {
+    return Ariadne::apply(app.function, simplify(app.argument));
+}
 template<class E>
 inline E _simplify_node(const UnaryExpressionNode<Kleenean, Real>& e) {
     return make_expression<Kleenean>(e.op(), simplify(e.arg()));
@@ -744,6 +847,9 @@ inline E _simplify_node(const BinaryExpressionNode<Kleenean, Real, Real>& e) {
 template<class T>
 Expression<T> simplify_component(const Expression<Vector<T>>& ve, SizeType i);
 
+inline Expression<Real> _simplify_component(const FunctionApplication<RealVector>& app, SizeType i) {
+    return Ariadne::apply(app.function, app.argument)[i];
+}
 template<class T>
 inline Expression<T> _simplify_component(const Constant<Vector<T>>& c, SizeType i) {
     return c[i];
@@ -775,12 +881,30 @@ inline Expression<T> _simplify_component(const Symbolic<OP, Expression<T>, Expre
 
 template<class T>
 inline Expression<T> simplify_component(const Expression<Vector<T>>& ve, SizeType i) {
+    if constexpr (Same<T, Real>) {
+        if (ve.is_application()) {
+            return ve[i];
+        }
+    }
     return ve.node_ref().accept([i](auto en) { return _simplify_component(en, i); });
 }
 
 template<class E>
 inline E _simplify_node(const SymbolicType<Real(RealVector, SizeType)>& e) {
+    if (e._vec.is_application()) {
+        return e._vec[e._ind];
+    }
     return simplify_component(e._vec, e._ind);
+}
+
+inline Expression<RealVector> _simplify(const Expression<RealVector>& e) {
+    if (const auto* app = std::get_if<FunctionApplication<RealVector>>(&e.node_ref())) {
+        return Ariadne::apply(app->function, simplify(app->argument));
+    }
+    if (const auto* items = std::get_if<Vector<Expression<Real>>>(&e.node_ref())) {
+        return Expression<RealVector>(Vector<Expression<Real>>(items->size(), [&](SizeType i) { return simplify((*items)[i]); }));
+    }
+    return e;
 }
 
 Expression<Real> _simplify(const Expression<Real>& e) {
@@ -820,6 +944,16 @@ Bool _vector_before(const Vector<T>& v1, const Vector<T>& v2) {
         }
     }
     return false;
+}
+
+template<class R>
+inline Bool _before(const FunctionApplication<R>& a, const FunctionApplication<R>& b) {
+    const auto* ap = a.function.raw_pointer();
+    const auto* bp = b.function.raw_pointer();
+    if (ap != bp) {
+        return std::less<const Void*>()(static_cast<const Void*>(ap), static_cast<const Void*>(bp));
+    }
+    return before(a.argument, b.argument);
 }
 
 template<class T>
@@ -902,6 +1036,11 @@ struct ExpressionComparator {
     template<class A1, class A2>
     decltype(auto) operator()(A1&& a1, A2&& a2) const { return before(std::forward<A1>(a1), std::forward<A2>(a2)); }
 };
+
+template<class R>
+inline Bool _canonical_before(const FunctionApplication<R>& a, const FunctionApplication<R>& b) {
+    return _before(a, b);
+}
 
 template<class T>
 inline Bool _canonical_before(const Constant<T>& c1, const Constant<T>& c2) {
@@ -1007,6 +1146,9 @@ class CommonSubroutineEliminator {
     }
 
   public:
+    Expression<T> operator()(const FunctionApplication<Real>&, const Expression<T>& e) {
+        return _intern(e, e);
+    }
     Expression<T> operator()(const ConstantExpressionNode<T>&, const Expression<T>& e) {
         return _intern(e, e);
     }
@@ -1079,6 +1221,8 @@ class NodeCounter {
   private:
 
   public:
+    Void operator()(const FunctionApplication<Real>& app) requires Same<T, Real> { this->count_nodes(app.argument); }
+    Void operator()(const FunctionApplication<RealVector>& app) requires Same<T, Real> { this->count_nodes(app.argument); }
     Void operator()(const ConstantExpressionNode<T>&) {}
     Void operator()(const VariableExpressionNode<T>&) {}
     Void operator()(const BinaryExpressionNode<T>& e) {

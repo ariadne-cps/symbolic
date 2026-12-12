@@ -17,6 +17,38 @@ Public headers live under `include/symbolic`, implementations under `src`, C++ t
 
 The umbrella header is `include/ariadne-symbolic.hpp`.
 
+## Retained Function applications
+
+`apply(f, arguments)` constructs a scalar or vector real expression holding
+the original effective multivariate Function and a vector expression of its
+arguments. It checks dimensions at construction. For example:
+
+```cpp
+RealVariable x("x"), y("y");
+RealSpace space({x, y});
+auto f = make_function(space, x*x + y);
+auto e = apply(f, RealVectorExpression({y, x}));
+auto g = make_function(space, e + 1);
+```
+
+Unlike `make_expression(f, space)`, which explicitly expands through Formula,
+`apply` retains the function representation. `make_function` compiles
+ordinary subexpressions through Formula and retained applications through
+Function composition; identical applications share their intermediate vector
+results in a compiled evaluation. Explicit `make_formula` expands applications
+and can fail if a Function does not support Formula evaluation.
+
+The direct application node exposes `is_application()`, `application_function`
+and `application_argument`. It is not a Numeric operator: `has_operator()`
+returns false, and `op()` throws for a direct application. Structural identity
+requires the same Function handle and identical arguments; no semantic equality
+of arbitrary functions is assumed. Independence and polynomial/affine tests
+are conservative for opaque functions. Differentiation uses the Function's
+derivative contract and the chain rule, and unsupported derivatives propagate
+their existing errors. No ANN or Neural Function dependency is introduced.
+
+Python provides the same explicit `RealVectorExpression` and `apply` API.
+
 ## Dependencies
 
 Symbolic depends directly on:

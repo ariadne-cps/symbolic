@@ -367,6 +367,7 @@ Void export_expressions(pybind11::module& module) {
     real_expression_class.def(pybind11::init<RealExpression>());
     real_expression_class.def(pybind11::init<Real>());
     real_expression_class.def(pybind11::init<RealVariable>());
+    real_expression_class.def("is_application", &RealExpression::is_application);
     module.def("simplify", (RealExpression (*)(const RealExpression&))&simplify);
     module.def("sigmoid", [](const RealExpression& e) { return sigmoid(e); });
     module.def("softplus", [](const RealExpression& e) { return softplus(e); });
@@ -417,6 +418,24 @@ Void export_expressions(pybind11::module& module) {
     // real_expression_vector_class.def(pybind11::init<List<RealExpression>>());
     // pybind11::implicitly_convertible<List<RealExpression>,Vector<RealExpression>>();
 
+    pybind11::class_<RealVectorExpression> vector_expression_class(module, "RealVectorExpression");
+    vector_expression_class.def(pybind11::init<Vector<RealExpression>>());
+    vector_expression_class.def("__len__", &RealVectorExpression::size);
+    vector_expression_class.def("__getitem__", [](const RealVectorExpression& e, SizeType i) {
+        if (i >= e.size()) {
+            throw pybind11::index_error();
+        }
+        return e[i];
+    });
+    vector_expression_class.def("__str__", &__cstr__<RealVectorExpression>);
+    vector_expression_class.def("is_application", &RealVectorExpression::is_application);
+    module.def("apply", [](const EffectiveScalarMultivariateFunction& f, const RealVectorExpression& e) { return Ariadne::apply(f, e); });
+    module.def("apply", [](const EffectiveVectorMultivariateFunction& f, const RealVectorExpression& e) { return Ariadne::apply(f, e); });
+    module.def("application_function", [](const RealExpression& e) { return application_function(e); });
+    module.def("application_function", [](const RealVectorExpression& e) { return application_function(e); });
+    module.def("application_argument", [](const RealExpression& e) { return application_argument(e); });
+    module.def("application_argument", [](const RealVectorExpression& e) { return application_argument(e); });
+
     pybind11::class_<DiscretePredicate> discrete_predicate_class(module, "DiscretePredicate");
     discrete_predicate_class.def(pybind11::init<DiscretePredicate>());
     discrete_predicate_class.def(pybind11::init<Bool>());
@@ -439,6 +458,8 @@ Void export_expressions(pybind11::module& module) {
     module.def("make_function", (EffectiveVectorUnivariateFunction (*)(const RealVariable&, const Vector<RealExpression>&))&make_function);
     module.def("make_function", (EffectiveScalarMultivariateFunction (*)(const RealSpace&, const RealExpression&))&make_function);
     module.def("make_function", (EffectiveVectorMultivariateFunction (*)(const RealSpace&, const Vector<RealExpression>&))&make_function);
+    module.def("make_function", (EffectiveVectorMultivariateFunction (*)(const RealSpace&, const RealVectorExpression&))&make_function);
+    module.def("make_function", (EffectiveVectorUnivariateFunction (*)(const RealVariable&, const RealVectorExpression&))&make_function);
 
     pybind11::implicitly_convertible<StringVariable, StringExpression>();
     pybind11::implicitly_convertible<IntegerVariable, IntegerExpression>();

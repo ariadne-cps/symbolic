@@ -124,6 +124,16 @@ class OperationSymbolicWriter {
 template<class W>
 OperationSymbolicWriter(const W&) -> OperationSymbolicWriter<W>;
 
+// Formula and other legacy symbolic algebras always expose their operator.
+template<class E>
+Bool has_symbolic_operator(const E& e) {
+    if constexpr (requires { e.has_operator(); }) {
+        return e.has_operator();
+    } else {
+        return true;
+    }
+}
+
 template<class W>
 class OperatorSymbolicWriter {
     W _w;
@@ -138,56 +148,76 @@ class OperatorSymbolicWriter {
     template<class Y, template<class> class E>
     void _write_impl(OutputStream& os, Sub, E<Y> e1, E<Y> e2) {
         os << make_writable(_w, e1) << '-';
-        switch (e2.op().code()) {
-            case Add::code():
-            case Sub::code():
-                os << '(' << make_writable(_w, e2) << ')';
-                break;
-            default:
-                os << make_writable(_w, e2);
+        if (has_symbolic_operator(e2)) {
+            switch (e2.op().code()) {
+                case Add::code():
+                case Sub::code():
+                    os << '(' << make_writable(_w, e2) << ')';
+                    break;
+                default:
+                    os << make_writable(_w, e2);
+            }
+        } else {
+            os << make_writable(_w, e2);
         }
     }
     template<class Y, template<class> class E>
     void _write_impl(OutputStream& os, Mul, E<Y> e1, E<Y> e2) {
-        switch (e1.op().code()) {
-            case Add::code():
-            case Sub::code():
-            case Div::code():
-                os << '(' << make_writable(_w, e1) << ')';
-                break;
-            default:
-                os << make_writable(_w, e1);
+        if (has_symbolic_operator(e1)) {
+            switch (e1.op().code()) {
+                case Add::code():
+                case Sub::code():
+                case Div::code():
+                    os << '(' << make_writable(_w, e1) << ')';
+                    break;
+                default:
+                    os << make_writable(_w, e1);
+            }
+        } else {
+            os << make_writable(_w, e1);
         }
         os << '*';
-        switch (e2.op().code()) {
-            case Add::code():
-            case Sub::code():
-                os << '(' << make_writable(_w, e2) << ')';
-                break;
-            default:
-                os << make_writable(_w, e2);
+        if (has_symbolic_operator(e2)) {
+            switch (e2.op().code()) {
+                case Add::code():
+                case Sub::code():
+                    os << '(' << make_writable(_w, e2) << ')';
+                    break;
+                default:
+                    os << make_writable(_w, e2);
+            }
+        } else {
+            os << make_writable(_w, e2);
         }
     }
     template<class Y, template<class> class E>
     void _write_impl(OutputStream& os, Div, E<Y> e1, E<Y> e2) {
-        switch (e1.op()) {
-            case Add::code():
-            case Sub::code():
-                os << '(' << make_writable(_w, e1) << ')';
-                break;
-            default:
-                os << make_writable(_w, e1);
+        if (has_symbolic_operator(e1)) {
+            switch (e1.op()) {
+                case Add::code():
+                case Sub::code():
+                    os << '(' << make_writable(_w, e1) << ')';
+                    break;
+                default:
+                    os << make_writable(_w, e1);
+            }
+        } else {
+            os << make_writable(_w, e1);
         }
         os << '/';
-        switch (e2.op()) {
-            case Add::code():
-            case Sub::code():
-            case Mul::code():
-            case Div::code():
-                os << '(' << make_writable(_w, e2) << ')';
-                break;
-            default:
-                os << make_writable(_w, e2);
+        if (has_symbolic_operator(e2)) {
+            switch (e2.op()) {
+                case Add::code():
+                case Sub::code():
+                case Mul::code():
+                case Div::code():
+                    os << '(' << make_writable(_w, e2) << ')';
+                    break;
+                default:
+                    os << make_writable(_w, e2);
+            }
+        } else {
+            os << make_writable(_w, e2);
         }
     }
     template<class E1, class E2>
@@ -204,13 +234,17 @@ class OperatorSymbolicWriter {
     template<class E>
     void _write_impl(OutputStream& os, Neg, const E& e) {
         os << '-';
-        switch (e.op()) {
-            case Cnst::code():
-            case Var::code():
-                os << make_writable(_w, e);
-                break;
-            default:
-                os << '(' << make_writable(_w, e) << ')';
+        if (has_symbolic_operator(e)) {
+            switch (e.op()) {
+                case Cnst::code():
+                case Var::code():
+                    os << make_writable(_w, e);
+                    break;
+                default:
+                    os << '(' << make_writable(_w, e) << ')';
+            }
+        } else {
+            os << make_writable(_w, e);
         }
     }
     template<class OP, class E>
@@ -606,7 +640,7 @@ inline E _simplify_node(const Symbolic<OP, A>& s) {
     auto sarg = simplify(s._arg);
     if (holds_alternative<Pos>(op)) {
         return sarg;
-    } else if (sarg.op().code() == Cnst::code()) { // FIXME: This is a crude test for a constant
+    } else if (has_symbolic_operator(sarg) && sarg.op().code() == Cnst::code()) { // FIXME: This is a crude test for a constant
         return op(std::get<0>(sarg.node_ref().base()).val());
     } else {
         auto* inverse_node = std::get_if<Symbolic<OP, A>>(&sarg.node_ref());

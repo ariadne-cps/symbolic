@@ -36,3 +36,27 @@ def test_symbolic_variable_domains():
     assert str(ContinuousPredicate(upper))
     assert str(RealVariablesBox({x: (0, 1)}))
     assert len(RealVariablesBox([interval])) == 1
+
+
+def test_retained_function_application():
+    x = RealVariable("x")
+    y = RealVariable("y")
+    scalar = make_function([x, y], x * x + 2 * y)
+    arguments = RealVectorExpression([RealExpression(y) + 1, RealExpression(x)])
+    expr = apply(scalar, arguments)
+    assert expr.is_application()
+    assert application_argument(expr) is not None
+    assert identical(expr, apply(scalar, arguments))
+    point = FloatDPApproximationVector([2, 3], dp)
+    assert make_function([x, y], expr + 1)(point).raw().get_d() == 21
+    assert make_function([x, y], derivative(expr, x))(point).raw().get_d() == 2
+    assert make_function([x, y], derivative(expr, y))(point).raw().get_d() == 8
+
+    vector = make_function([x, y], [x + y, x - y])
+    result = apply(vector, RealVectorExpression([RealExpression(x), RealExpression(y)]))
+    assert result.is_application() and len(result) == 2
+    compiled = make_function([x, y], result)
+    value = compiled(point)
+    assert value[0].raw().get_d() == 5
+    assert value[1].raw().get_d() == -1
+    assert make_function([x, y], result[0] + result[1])(point).raw().get_d() == 4

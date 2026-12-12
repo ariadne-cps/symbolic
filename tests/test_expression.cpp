@@ -27,6 +27,8 @@
  */
 
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <sstream>
 
 #include "algebra/algebra.hpp"
@@ -34,6 +36,7 @@
 #include "algebra/matrix.tpl.hpp"
 #include "function/formula.hpp"
 #include "function/function.hpp"
+#include "function/symbolic_function.hpp"
 #include "function/procedure.hpp"
 #include "function/procedure.tpl.hpp"
 #include "function/taylor_model.hpp"
@@ -54,6 +57,47 @@ typedef ElementaryAlgebra<Real> RealElementaryAlgebra;
 typedef ElementaryAlgebra<EffectiveNumber> EffectiveElementaryAlgebra;
 typedef SymbolicAlgebra<EffectiveNumber> EffectiveSymbolicAlgebra;
 
+namespace {
+
+// A deliberately opaque generic Function: its ordinary numerical calls
+// delegate to a mathematical oracle, but Formula expansion is forbidden.
+class ApplicationProbe {
+    EffectiveVectorMultivariateFunction _oracle;
+    std::shared_ptr<unsigned> _bounds_calls;
+
+  public:
+    ApplicationProbe(EffectiveVectorMultivariateFunction oracle, std::shared_ptr<unsigned> bounds_calls)
+        : _oracle(oracle), _bounds_calls(bounds_calls) {}
+
+    SizeType argument_size() const { return _oracle.argument_size(); }
+    SizeType result_size() const { return _oracle.result_size(); }
+    EuclideanDomain domain() const { return _oracle.domain(); }
+
+    template<class X>
+    Vector<X> operator()(const Vector<X>& input) const {
+        if constexpr (Same<X, Formula<Real>> || Same<X, Formula<EffectiveNumber>> || Same<X, Formula<ValidatedNumber>>) {
+            throw std::runtime_error("ApplicationProbe forbids Formula expansion");
+        } else {
+            if constexpr (Same<X, FloatDPBounds>) {
+                ++*_bounds_calls;
+            }
+            return _oracle(input);
+        }
+    }
+
+    EffectiveScalarMultivariateFunction operator[](SizeType i) const { return _oracle[i]; }
+
+    friend EffectiveVectorMultivariateFunction derivative(const ApplicationProbe& f, SizeType j) {
+        return f._oracle.derivative(j);
+    }
+
+    friend OutputStream& operator<<(OutputStream& os, const ApplicationProbe&) {
+        return os << "ApplicationProbe";
+    }
+};
+
+} // namespace
+
 class TestExpression : public Ariadne::Testing::ContextFixture {
     RealConstant o;
     RealVariable x, y, z;
@@ -73,6 +117,81 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         for (SizeType i = 0u; i != actual.size(); ++i) {
             ARIADNE_TESTING_EXPECT_SAME(actual[i], expected[i]);
         }
+    }
+
+    Void test_function_application() {
+        const RealSpace space({x, y});
+        const auto scalar = make_function(space, sqr(RealExpression(x)) + 2 * y);
+        const RealVectorExpression args({RealExpression(y) + 1, RealExpression(x)});
+        const auto applied = Ariadne::apply(scalar, args);
+        ARIADNE_TESTING_PROVE(applied.is_application());
+        ARIADNE_TESTING_PROVE(not applied.has_operator());
+        ARIADNE_TESTING_PROVE(application_function(applied).raw_pointer() == scalar.raw_pointer());
+        ARIADNE_TESTING_PROVE(identical(application_argument(applied), args));
+        ARIADNE_TESTING_PROVE(identical(applied, Ariadne::apply(scalar, args)));
+        ARIADNE_TESTING_PROVE(not identical(applied, Ariadne::apply(make_function(space, RealExpression(x)), args)));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Ariadne::apply(scalar, RealVectorExpression({x})));
+        ARIADNE_TESTING_EXPECT_THROWS(std::logic_error, (void)applied.op());
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)application_function(RealExpression(x)));
+        ARIADNE_TESTING_PROVE(applied.arguments().size() == 2u);
+        ARIADNE_TESTING_PROVE(not is_constant_in(applied, Set<RealVariable>{x}));
+        ARIADNE_TESTING_PROVE(is_constant_in(applied, Set<RealVariable>{z}));
+        ARIADNE_TESTING_PROVE(not is_affine_in(applied, Set<RealVariable>{x}));
+        ARIADNE_TESTING_PROVE(not is_polynomial_in(applied, Set<RealVariable>{y}));
+        const Vector<FloatDPBounds> point{FloatDPBounds(2, dp), FloatDPBounds(3, dp)};
+        // f(y+1,x) = (y+1)^2 + 2*x = 20.
+        const auto compiled = make_function(space, applied + 1);
+        ARIADNE_TESTING_EXPECT_SAME(compiled(point), FloatDPBounds(21, dp));
+        const auto substituted = substitute(applied, List<RealAssignment>{let(y) = RealExpression(1)});
+        ARIADNE_TESTING_PROVE(substituted.is_application());
+        ARIADNE_TESTING_PROVE(application_function(substituted).raw_pointer() == scalar.raw_pointer());
+        ARIADNE_TESTING_EXPECT_SAME(make_function(space, substituted)(point), FloatDPBounds(8, dp));
+        ARIADNE_TESTING_EXPECT_SAME(make_function(space, derivative(applied, x))(point), FloatDPBounds(2, dp));
+        ARIADNE_TESTING_EXPECT_SAME(make_function(space, derivative(applied, y))(point), FloatDPBounds(8, dp));
+        const RealValuation valuation({x = Real(2), y = Real(3)});
+        ARIADNE_TESTING_EXPECT_SAME(evaluate(applied, valuation), Real(20));
+        std::ostringstream written;
+        written << -applied * (applied + 1);
+        ARIADNE_TESTING_PROVE(written.str().find("apply(") != std::string::npos);
+        ARIADNE_TESTING_PROVE(simplify(applied).is_application());
+        auto repeated = applied + Ariadne::apply(scalar, args);
+        eliminate_common_subexpressions(repeated);
+        ARIADNE_TESTING_PROVE(count_distinct_node_pointers(repeated) < count_nodes(repeated));
+        const auto expanded = EffectiveScalarMultivariateFunction(EuclideanDomain(2u), make_formula(applied, space));
+        ARIADNE_TESTING_EXPECT_SAME(expanded(point), FloatDPBounds(20, dp));
+    }
+
+    Void test_opaque_vector_application() {
+        const RealSpace space({x, y});
+        const Vector<RealExpression> components({RealExpression(x) + y, RealExpression(x) - y});
+        const auto oracle = make_function(space, components);
+        const auto calls = std::make_shared<unsigned>(0u);
+        const EffectiveVectorMultivariateFunction opaque(ApplicationProbe(oracle, calls));
+        const RealVectorExpression args({x, y});
+        const auto application = Ariadne::apply(opaque, args);
+        ARIADNE_TESTING_PROVE(application.is_application());
+        ARIADNE_TESTING_PROVE(application_function(application).raw_pointer() == opaque.raw_pointer());
+        ARIADNE_TESTING_EXPECT_EQUAL(application.size(), 2u);
+        ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)application[2u]);
+        const Vector<FloatDPBounds> point{FloatDPBounds(2, dp), FloatDPBounds(3, dp)};
+        const auto combined = make_function(space, application[0] + application[1]);
+        ARIADNE_TESTING_EXPECT_EQUAL(*calls, 0u);
+        ARIADNE_TESTING_EXPECT_SAME(combined(point), FloatDPBounds(4, dp));
+        ARIADNE_TESTING_EXPECT_EQUAL(*calls, 1u);
+        const auto vector_function = make_function(space, application);
+        const auto value = vector_function(point);
+        ARIADNE_TESTING_EXPECT_SAME(value[0], FloatDPBounds(5, dp));
+        ARIADNE_TESTING_EXPECT_SAME(value[1], FloatDPBounds(-1, dp));
+        ARIADNE_TESTING_EXPECT_EQUAL(*calls, 2u);
+        ARIADNE_TESTING_EXPECT_THROWS(std::runtime_error, (void)make_formula(application[0], space));
+        const auto nested = Ariadne::apply(opaque, application);
+        const auto nested_function = make_function(space, nested);
+        const auto nested_value = nested_function(point);
+        ARIADNE_TESTING_EXPECT_SAME(nested_value[0], FloatDPBounds(4, dp));
+        ARIADNE_TESTING_EXPECT_SAME(nested_value[1], FloatDPBounds(6, dp));
+        ARIADNE_TESTING_EXPECT_EQUAL(*calls, 4u);
+        const auto dx = make_function(space, derivative(application[0], x));
+        ARIADNE_TESTING_EXPECT_SAME(dx(point), FloatDPBounds(1, dp));
     }
 
     Void test_variables() {
@@ -1753,6 +1872,8 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
 
 int main(int argc, char **argv) {
     ARIADNE_TESTING_SUITE("test_expression");
+    ARIADNE_TESTING_ADD_TEST(TestExpression, test_function_application);
+    ARIADNE_TESTING_ADD_TEST(TestExpression, test_opaque_vector_application);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_variables);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_space);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_constants);

@@ -123,6 +123,11 @@ class Expression
 
   public:
     /** @brief Return the root operator of this vector expression. */
+    /** @brief Whether this node is a retained Function application. */
+    Bool is_application() const;
+    /** @brief Whether this node has an ordinary Numeric operator code. */
+    Bool has_operator() const { return not this->is_application(); }
+    /** @brief Root operator; throws for a retained Function application. */
     Operator op() const;
     OperatorCode code() const;
     OperatorKind kind() const;
@@ -205,6 +210,11 @@ class Expression<Vector<Real>>
     Expression(Variable<Vector<Real>>);
     Expression(Vector<Expression<Real>>);
     /** @brief Return the root operator of this vector expression. */
+    /** @brief Whether this node is a retained Function application. */
+    Bool is_application() const;
+    /** @brief Whether this node has an ordinary Numeric operator code. */
+    Bool has_operator() const { return not this->is_application(); }
+    /** @brief Root operator; throws for a retained Function application. */
     Operator op() const;
     /** @brief Return the number of vector components. */
     SizeType size() const;
@@ -387,6 +397,24 @@ Formula<EffectiveNumber> make_formula(const Expression<Real>& e, const List<Vari
 /** @brief Convert a real expression to an effective-number formula. */
 Formula<EffectiveNumber> make_formula(const Expression<Real>& out, const List<Assignment<Variable<Real>, Expression<Real>>>& aux, const Space<Real> spc);
 Vector<Formula<EffectiveNumber>> make_formula(const Vector<Expression<Real>>& out, const List<Assignment<Variable<Real>, Expression<Real>>>& aux, const Space<Real> spc);
+
+/** @brief Apply an effective scalar function without expanding its representation. */
+Expression<Real> apply(const ScalarMultivariateFunction<EffectiveTag>& f, const Expression<RealVector>& argument);
+/** @brief Apply an effective vector function as a single shared expression node. */
+Expression<RealVector> apply(const VectorMultivariateFunction<EffectiveTag>& f, const Expression<RealVector>& argument);
+/** @brief Recover the original scalar Function handle from a direct application. */
+ScalarMultivariateFunction<EffectiveTag> application_function(const Expression<Real>& e);
+/** @brief Recover the original vector Function handle from a direct application. */
+VectorMultivariateFunction<EffectiveTag> application_function(const Expression<RealVector>& e);
+/** @brief Recover the argument expression of a scalar application. */
+Expression<RealVector> application_argument(const Expression<Real>& e);
+/** @brief Recover the argument expression of a vector application. */
+Expression<RealVector> application_argument(const Expression<RealVector>& e);
+
+/** @brief Compile a vector expression without expanding retained applications. */
+VectorMultivariateFunction<EffectiveTag> make_function(const Space<Real>& s, const Expression<RealVector>& e);
+/** @brief Compile a vector expression on the real line. */
+VectorUnivariateFunction<EffectiveTag> make_function(const Variable<Real>& v, const Expression<RealVector>& e);
 
 //! \brief Make a function on the real line given an expression in a single argument variable.
 ScalarUnivariateFunction<EffectiveTag> make_function(const Variable<Real>& v, const Expression<Real>& e);

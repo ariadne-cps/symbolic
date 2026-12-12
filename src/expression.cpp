@@ -28,11 +28,16 @@
 
 #include "symbolic/expression.hpp"
 
+#include <map>
+#include <stdexcept>
+#include <vector>
+
 #include "algebra/algebra.hpp"
 #include "algebra/algebra_wrapper.hpp"
 #include "function/formula.hpp"
 #include "function/formula.tpl.hpp"
 #include "function/function.hpp"
+#include "function/symbolic_function.hpp"
 #include "symbolic/assignment.hpp"
 #include "symbolic/constant.hpp"
 #include "symbolic/space.hpp"
@@ -330,6 +335,9 @@ Expression<RealVector>::Expression(RealVariables vars)
     : Expression(Vector<Expression<Real>>(vars)) {}
 Expression<RealVector>::Expression(InitializerList<Expression<Real>> vars)
     : Expression(Vector<Expression<Real>>(vars)) {}
+Bool Expression<RealVector>::is_application() const {
+    return std::holds_alternative<FunctionApplication<RealVector>>(this->node_ref());
+}
 Operator Expression<RealVector>::op() const {
     return this->node_ptr()->op();
 }
@@ -337,8 +345,56 @@ SizeType Expression<RealVector>::size() const {
     return this->node_ref().accept([](auto en) { return _size_impl(en); });
 }
 Expression<Real> Expression<RealVector>::get(SizeType i) const {
+    if (this->is_application() && i >= this->size()) {
+        throw std::out_of_range("Function application component index");
+    }
     return make_expression<Real>(OperatorType<Real(RealVector, SizeType)>(Get()), *this, i);
 }
+namespace {
+
+template<class R>
+Expression<R> make_application(const Function<EffectiveTag, R(RealVector)>& f, const Expression<RealVector>& argument) {
+    if (f.raw_pointer() == nullptr || f.argument_size() != argument.size()) {
+        throw std::invalid_argument("Invalid Function application dimensions or null function");
+    }
+    return Expression<R>(std::make_shared<ExpressionNode<R>>(FunctionApplication<R>{f, argument}));
+}
+
+template<class R>
+const FunctionApplication<R>& application_node(const Expression<R>& e) {
+    const auto* app = std::get_if<FunctionApplication<R>>(&e.node_ref());
+    if (app == nullptr) {
+        throw std::invalid_argument("Not a direct Function application");
+    }
+    return *app;
+}
+
+} // namespace
+
+Expression<Real> apply(const EffectiveScalarMultivariateFunction& f, const Expression<RealVector>& argument) {
+    return make_application<Real>(f, argument);
+}
+
+Expression<RealVector> apply(const EffectiveVectorMultivariateFunction& f, const Expression<RealVector>& argument) {
+    return make_application<RealVector>(f, argument);
+}
+
+EffectiveScalarMultivariateFunction application_function(const Expression<Real>& e) {
+    return application_node(e).function;
+}
+
+EffectiveVectorMultivariateFunction application_function(const Expression<RealVector>& e) {
+    return application_node(e).function;
+}
+
+Expression<RealVector> application_argument(const Expression<Real>& e) {
+    return application_node(e).argument;
+}
+
+Expression<RealVector> application_argument(const Expression<RealVector>& e) {
+    return application_node(e).argument;
+}
+
 Set<UntypedVariable> Expression<RealVector>::arguments() const {
     return this->node_ref().accept([](auto s) { return _arguments(s); });
 }
@@ -513,8 +569,13 @@ namespace {
 Bool is_polynomial_in(
     const Symbolic<OperatorVariant<Get>, Expression<RealVector>, SizeType>& s,
     const Set<Variable<Real>>& spc) {
-    return Ariadne::is_polynomial_in(
-        simplify_component(s.vec(), s.ind()), spc);
+    const auto component = simplify_component(s.vec(), s.ind());
+    if (const auto* getter = std::get_if<IndexExpressionNode<RealVector>>(&component.node_ref())) {
+        if (getter->vec().is_application()) {
+            return is_constant_in(getter->vec(), spc);
+        }
+    }
+    return Ariadne::is_polynomial_in(component, spc);
 }
 } // namespace
 
@@ -552,6 +613,9 @@ inline Bool _is_additive_in_impl(const OperatorVariant<OPS...>& ops, REcr e1, RE
 
 inline Bool _is_additive_in(RCcr, RVcr) { return true; }
 inline Bool _is_additive_in(RVcr, RVcr) { return true; }
+inline Bool _is_additive_in(const FunctionApplication<Real>& app, RVcr var) {
+    return is_constant_in(app, Set<RealVariable>{var});
+}
 template<class OP>
 inline Bool _is_additive_in(const Symbolic<OP, RE>&, RVcr) { return false; }
 template<class OP>
@@ -562,7 +626,13 @@ inline Bool _is_additive_in(const Symbolic<OP, RE, Int>&, RVcr) { return false; 
 template<class OP>
     requires AGetter<OP>
 inline Bool _is_additive_in(const Symbolic<OP, Expression<RealVector>, SizeType>& s, RVcr var) {
-    return is_additive_in(simplify_component(s.vec(), s.ind()), var);
+    const auto component = simplify_component(s.vec(), s.ind());
+    if (const auto* getter = std::get_if<IndexExpressionNode<RealVector>>(&component.node_ref())) {
+        if (getter->vec().is_application()) {
+            return is_constant_in(getter->vec(), Set<RealVariable>{var});
+        }
+    }
+    return is_additive_in(component, var);
 }
 } // namespace
 
@@ -580,7 +650,6 @@ Bool is_additive_in(const Vector<Expression<Real>>& ev, const Set<Variable<Real>
         Bool already_found = false;
         for (auto i: range(ev.size())) {
             const Expression<Real>& e = ev[i];
-            auto der = simplify(derivative(e, v));
             if (not is_constant_in(e, v)) {
                 if (already_found) {
                     return false;
@@ -637,6 +706,36 @@ Bool opposite(Expression<Kleenean> e1, Expression<Kleenean> e2) {
 namespace {
 Expression<Real> derivative(const Constant<Real>&, Variable<Real>) { return Expression<Real>(Real(0)); }
 Expression<Real> derivative(const Variable<Real>& e, Variable<Real> v) { return Expression<Real>(Real(e == v ? 1 : 0)); }
+
+Expression<Real> derivative(const FunctionApplication<Real>& app, Variable<Real> v) {
+    Expression<Real> result(0);
+    for (SizeType i = 0; i != app.argument.size(); ++i) {
+        const auto darg = simplify(derivative(simplify_component(app.argument, i), v));
+        if (not is_constant(darg, Real(0))) {
+            result = result + apply(app.function.derivative(i), app.argument) * darg;
+        }
+    }
+    return simplify(result);
+}
+
+Expression<Real> derivative(const IndexExpressionNode<RealVector>& getter, Variable<Real> v) {
+    const auto component = simplify_component(getter.vec(), getter.ind());
+    const auto* projected = std::get_if<IndexExpressionNode<RealVector>>(&component.node_ref());
+    if (projected != nullptr) {
+        const auto* app = std::get_if<FunctionApplication<RealVector>>(&projected->vec().node_ref());
+        if (app != nullptr) {
+            Expression<Real> result(0);
+            for (SizeType i = 0; i != app->argument.size(); ++i) {
+                const auto darg = simplify(derivative(simplify_component(app->argument, i), v));
+                if (not is_constant(darg, Real(0))) {
+                    result = result + apply(app->function.derivative(i), app->argument)[projected->ind()] * darg;
+                }
+            }
+            return simplify(result);
+        }
+    }
+    return derivative(component, v);
+}
 } // namespace
 
 Expression<Real> derivative(const Expression<Real>& e, Variable<Real> v) {
@@ -644,102 +743,194 @@ Expression<Real> derivative(const Expression<Real>& e, Variable<Real> v) {
 }
 
 namespace {
-typedef Real RealType;
-typedef EffectiveNumber Y;
 
-using FormulaSharingCache = Map<const Void*, Formula<Y>>;
+using Y = EffectiveNumber;
+using F = Formula<Y>;
+using S = EffectiveScalarMultivariateFunction;
+using V = EffectiveVectorMultivariateFunction;
+using Joined = JoinedFunction<EffectiveTag, EuclideanDomain, EuclideanDomain, EuclideanDomain>;
 
-const Formula<EffectiveNumber>& _make_formula_preserving_sharing(
-    const Expression<Real>& e,
-    const Map<Identifier, SizeType>& variable_indices,
-    FormulaSharingCache& sharing_cache);
+// Each retained application is evaluated once and appends its complete
+// result to the intermediate coordinate vector. Later formulae refer to
+// those coordinates. No Formula call is made on an opaque Function in
+// preserving mode. Ordinary elementary expressions still use a Formula DAG.
+class ExpressionCompiler {
+    const Map<Identifier, SizeType> _indices;
+    const bool _preserve;
+    SizeType _size;
+    V _state;
+    bool _has_stages = false;
+    std::map<const ExpressionNode<Real>*, F> _cache;
+    std::vector<Expression<Real>> _owners;
 
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const Constant<Real>& e,
-    const SPC&,
-    FormulaSharingCache&) {
-    return Formula<Y>::constant(e.value());
-}
+    template<class R>
+    struct Record {
+        FunctionApplication<R> application;
+        Vector<F> outputs;
+    };
+    std::vector<Record<Real>> _scalar_apps;
+    std::vector<Record<RealVector>> _vector_apps;
 
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const Variable<Real>& e,
-    const SPC& variable_indices,
-    FormulaSharingCache&) {
-    return Formula<Y>::coordinate(variable_indices[e.name()]);
-}
-
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const UnaryExpressionNode<RealType>& e,
-    const SPC& variable_indices,
-    FormulaSharingCache& sharing_cache) {
-    return make_formula<Y>(
-        e.op(),
-        _make_formula_preserving_sharing(
-            e.arg(), variable_indices, sharing_cache));
-}
-
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const BinaryExpressionNode<RealType>& e,
-    const SPC& variable_indices,
-    FormulaSharingCache& sharing_cache) {
-    return make_formula<Y>(
-        e.op(),
-        _make_formula_preserving_sharing(
-            e.arg1(), variable_indices, sharing_cache),
-        _make_formula_preserving_sharing(
-            e.arg2(), variable_indices, sharing_cache));
-}
-
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const GradedExpressionNode<RealType>& e,
-    const SPC& variable_indices,
-    FormulaSharingCache& sharing_cache) {
-    return make_formula<Y>(
-        e.op(),
-        _make_formula_preserving_sharing(
-            e.arg(), variable_indices, sharing_cache),
-        e.num());
-}
-
-template<class SPC>
-Formula<Y> _convert_expression_node(
-    const SymbolicType<Real(RealVector, SizeType)>& e,
-    const SPC& variable_indices,
-    FormulaSharingCache& sharing_cache) {
-    return _make_formula_preserving_sharing(
-        simplify_component(e.vec(), e.ind()), variable_indices, sharing_cache);
-}
-
-const Formula<EffectiveNumber>& _make_formula_preserving_sharing(
-    const Expression<Real>& e,
-    const Map<Identifier, SizeType>& variable_indices,
-    FormulaSharingCache& sharing_cache) {
-    const ExpressionNode<Real>* expression_node = &e.node_ref();
-    if (sharing_cache.has_key(expression_node)) {
-        return sharing_cache.get(expression_node);
+    Vector<F> append(const V& application) {
+        const auto offset = _size;
+        const auto count = application.result_size();
+        const auto identity = V::identity(offset);
+        const V stage(Joined(identity, application));
+        if (_has_stages) {
+            _state = compose(stage, _state);
+        } else {
+            _state = stage;
+            _has_stages = true;
+        }
+        _size += count;
+        Vector<F> result(count);
+        for (SizeType i = 0; i != count; ++i) {
+            result[i] = F::coordinate(offset + i);
+        }
+        return result;
     }
-    return insert(
-        sharing_cache,
-        expression_node,
-        expression_node->accept([&](auto node) {
-            return _convert_expression_node(
-                node, variable_indices, sharing_cache);
-        }));
-}
+
+    Vector<F> application(const FunctionApplication<Real>& app) {
+        for (const auto& record: _scalar_apps) {
+            if (identical(record.application, app)) {
+                return record.outputs;
+            }
+        }
+        const auto args = formulae(app.argument);
+        Vector<F> outputs(1u);
+        if (_preserve) {
+            const V inner(EuclideanDomain(_size), args);
+            const S scalar = compose(app.function, inner);
+            outputs = append(V(InitializerList<S>{scalar}));
+        } else {
+            outputs[0] = app.function(args);
+        }
+        _scalar_apps.push_back({app, outputs});
+        return outputs;
+    }
+
+    Vector<F> application(const FunctionApplication<RealVector>& app) {
+        for (const auto& record: _vector_apps) {
+            if (identical(record.application, app)) {
+                return record.outputs;
+            }
+        }
+        const auto args = formulae(app.argument);
+        Vector<F> outputs(app.function.result_size());
+        if (_preserve) {
+            const V inner(EuclideanDomain(_size), args);
+            outputs = append(compose(app.function, inner));
+        } else {
+            outputs = app.function(args);
+        }
+        _vector_apps.push_back({app, outputs});
+        return outputs;
+    }
+
+    F convert(const Constant<Real>& e) {
+        return F::constant(e.value());
+    }
+
+    F convert(const Variable<Real>& e) {
+        return F::coordinate(_indices[e.name()]);
+    }
+
+    F convert(const UnaryExpressionNode<Real>& e) {
+        return make_formula<Y>(e.op(), formula(e.arg()));
+    }
+
+    F convert(const BinaryExpressionNode<Real>& e) {
+        const auto left = formula(e.arg1());
+        const auto right = formula(e.arg2());
+        return make_formula<Y>(e.op(), left, right);
+    }
+
+    F convert(const GradedExpressionNode<Real>& e) {
+        return make_formula<Y>(e.op(), formula(e.arg()), e.num());
+    }
+
+    F convert(const FunctionApplication<Real>& app) {
+        const auto outputs = application(app);
+        return outputs[0];
+    }
+
+    F convert(const IndexExpressionNode<RealVector>& e) {
+        if (const auto* app = std::get_if<FunctionApplication<RealVector>>(&e.vec().node_ref())) {
+            const auto outputs = application(*app);
+            return outputs[e.ind()];
+        }
+        return formula(simplify_component(e.vec(), e.ind()));
+    }
+
+  public:
+    ExpressionCompiler(const Map<Identifier, SizeType>& indices, SizeType size, bool preserve)
+        : _indices(indices), _preserve(preserve), _size(size) {}
+
+    F formula(const Expression<Real>& e) {
+        const auto* key = e.node_raw_ptr();
+        auto it = _cache.find(key);
+        if (it != _cache.end()) {
+            return it->second;
+        }
+        // Hold even temporary expressions produced during component lowering.
+        _owners.push_back(e);
+        const auto value = e.node_ref().accept([this](auto node) { return convert(node); });
+        return _cache.emplace(key, value).first->second;
+    }
+
+    Vector<F> formulae(const Vector<Expression<Real>>& e) {
+        Vector<F> outputs(e.size());
+        for (SizeType i = 0; i != e.size(); ++i) {
+            outputs[i] = formula(e[i]);
+        }
+        return outputs;
+    }
+
+    Vector<F> formulae(const Expression<RealVector>& e) {
+        if (const auto* app = std::get_if<FunctionApplication<RealVector>>(&e.node_ref())) {
+            return application(*app);
+        }
+        Vector<F> outputs(e.size());
+        for (SizeType i = 0; i != e.size(); ++i) {
+            outputs[i] = formula(simplify_component(e, i));
+        }
+        return outputs;
+    }
+
+    S compile(const F& output) const {
+        const S outer(EuclideanDomain(_size), output);
+        return _has_stages ? compose(outer, _state) : outer;
+    }
+
+    V compile(const Vector<F>& outputs) const {
+        const V outer(EuclideanDomain(_size), outputs);
+        return _has_stages ? compose(outer, _state) : outer;
+    }
+
+    EffectiveScalarUnivariateFunction compile_univariate(const F& output) const {
+        if (not _has_stages) {
+            return EffectiveScalarUnivariateFunction(RealDomain(), output);
+        }
+        const EffectiveVectorUnivariateFunction input(InitializerList<EffectiveScalarUnivariateFunction>{EffectiveScalarUnivariateFunction::identity()});
+        return compose(compile(output), input);
+    }
+
+    EffectiveVectorUnivariateFunction compile_univariate(const Vector<F>& outputs) const {
+        if (not _has_stages) {
+            return EffectiveVectorUnivariateFunction(RealDomain(), outputs);
+        }
+        const EffectiveVectorUnivariateFunction input(InitializerList<EffectiveScalarUnivariateFunction>{EffectiveScalarUnivariateFunction::identity()});
+        return compose(compile(outputs), input);
+    }
+};
 
 } // namespace
 
 Formula<EffectiveNumber> make_formula(
     const Expression<Real>& e,
     const Map<Identifier, SizeType>& variable_indices) {
-    FormulaSharingCache sharing_cache;
-    return _make_formula_preserving_sharing(
-        e, variable_indices, sharing_cache);
+    ExpressionCompiler compiler(variable_indices, 0u, false);
+    return compiler.formula(e);
 }
 
 Formula<EffectiveNumber> make_formula(const Expression<Real>& e, const Space<Real>& spc) {
@@ -756,14 +947,8 @@ Vector<Formula<EffectiveNumber>> make_formula(const Vector<Expression<Real>>& e,
 }
 
 Vector<Formula<EffectiveNumber>> make_formula(const Vector<Expression<Real>>& e, const Space<Real>& spc) {
-    Map<Identifier, SizeType> variable_indices = spc.indices_from_names();
-    FormulaSharingCache sharing_cache;
-    Vector<Formula<EffectiveNumber>> res(e.size());
-    for (SizeType i = 0; i != e.size(); ++i) {
-        res[i] = _make_formula_preserving_sharing(
-            e[i], variable_indices, sharing_cache);
-    }
-    return res;
+    ExpressionCompiler compiler(spc.indices_from_names(), dimension(spc), false);
+    return compiler.formulae(e);
 }
 
 Formula<EffectiveNumber> make_formula(const Expression<Real>& e, const List<Variable<Real>>& vars) {
@@ -779,19 +964,36 @@ Vector<Formula<EffectiveNumber>> make_formula(const Vector<Expression<Real>>& ou
 }
 
 EffectiveScalarUnivariateFunction make_function(const Variable<Real>& var, const Expression<Real>& expr) {
-    return EffectiveScalarUnivariateFunction(RealDomain(), make_formula(expr, var));
+    const Space<Real> space({var});
+    ExpressionCompiler compiler(space.indices_from_names(), 1u, true);
+    return compiler.compile_univariate(compiler.formula(expr));
 }
 
 EffectiveVectorUnivariateFunction make_function(const Variable<Real>& var, const Vector<Expression<Real>>& expr) {
-    return EffectiveVectorUnivariateFunction(RealDomain(), make_formula(expr, var));
+    const Space<Real> space({var});
+    ExpressionCompiler compiler(space.indices_from_names(), 1u, true);
+    return compiler.compile_univariate(compiler.formulae(expr));
+}
+
+EffectiveVectorUnivariateFunction make_function(const Variable<Real>& var, const Expression<RealVector>& expr) {
+    const Space<Real> space({var});
+    ExpressionCompiler compiler(space.indices_from_names(), 1u, true);
+    return compiler.compile_univariate(compiler.formulae(expr));
 }
 
 EffectiveScalarMultivariateFunction make_function(const Space<Real>& spc, const Expression<Real>& expr) {
-    return EffectiveScalarMultivariateFunction(EuclideanDomain(dimension(spc)), make_formula(expr, spc));
+    ExpressionCompiler compiler(spc.indices_from_names(), dimension(spc), true);
+    return compiler.compile(compiler.formula(expr));
 }
 
 EffectiveVectorMultivariateFunction make_function(const Space<Real>& spc, const Vector<Expression<Real>>& expr) {
-    return EffectiveVectorMultivariateFunction(EuclideanDomain(dimension(spc)), make_formula(expr, spc));
+    ExpressionCompiler compiler(spc.indices_from_names(), dimension(spc), true);
+    return compiler.compile(compiler.formulae(expr));
+}
+
+EffectiveVectorMultivariateFunction make_function(const Space<Real>& spc, const Expression<RealVector>& expr) {
+    ExpressionCompiler compiler(spc.indices_from_names(), dimension(spc), true);
+    return compiler.compile(compiler.formulae(expr));
 }
 
 Expression<Real> make_expression(const Formula<Real>& f, const Space<Real>& s) {
