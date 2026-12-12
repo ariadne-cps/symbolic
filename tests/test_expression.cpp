@@ -28,17 +28,17 @@
 
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <sstream>
+#include <stdexcept>
 
 #include "algebra/algebra.hpp"
 #include "algebra/matrix.hpp"
 #include "algebra/matrix.tpl.hpp"
 #include "function/formula.hpp"
 #include "function/function.hpp"
-#include "function/symbolic_function.hpp"
 #include "function/procedure.hpp"
 #include "function/procedure.tpl.hpp"
+#include "function/symbolic_function.hpp"
 #include "function/taylor_model.hpp"
 #include "numeric/numeric.hpp"
 #include "symbolic/assignment.hpp"
@@ -73,7 +73,7 @@ class ApplicationProbe {
     EuclideanDomain domain() const { return _oracle.domain(); }
 
     template<class X>
-    Vector<X> operator()(const Vector<X>& input) const {
+    Vector<X> operator()(const Vector<X> &input) const {
         if constexpr (Same<X, Formula<Real>> || Same<X, Formula<EffectiveNumber>> || Same<X, Formula<ValidatedNumber>>) {
             throw std::runtime_error("ApplicationProbe forbids Formula expansion");
         } else {
@@ -86,11 +86,11 @@ class ApplicationProbe {
 
     EffectiveScalarMultivariateFunction operator[](SizeType i) const { return _oracle[i]; }
 
-    friend EffectiveVectorMultivariateFunction derivative(const ApplicationProbe& f, SizeType j) {
+    friend EffectiveVectorMultivariateFunction derivative(const ApplicationProbe &f, SizeType j) {
         return f._oracle.derivative(j);
     }
 
-    friend OutputStream& operator<<(OutputStream& os, const ApplicationProbe&) {
+    friend OutputStream &operator<<(OutputStream &os, const ApplicationProbe &) {
         return os << "ApplicationProbe";
     }
 };

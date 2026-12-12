@@ -26,12 +26,13 @@
  *  @brief Template definitions for symbolic expression evaluation and algebra.
  */
 
+#include <functional>
+#include <stdexcept>
+
 #include "algebra/algebra.hpp"
 #include "algebra/algebra_wrapper.hpp"
 #include "function/formula.hpp"
 #include "function/function.hpp"
-#include <functional>
-#include <stdexcept>
 #include "numeric/operators.tpl.hpp"
 #include "symbolic/assignment.hpp"
 #include "symbolic/constant.hpp"
@@ -171,7 +172,7 @@ struct SymbolicTypedef<Real(RealVector, SizeType)> {
  * expression, including nested applications and shared subexpressions.
  */
 template<class R>
-    requires (Same<R, Real> || Same<R, RealVector>)
+    requires(Same<R, Real> || Same<R, RealVector>)
 struct FunctionApplication {
     Function<EffectiveTag, R(RealVector)> function;
     Expression<RealVector> argument;
@@ -1226,8 +1227,12 @@ class NodeCounter {
   private:
 
   public:
-    Void operator()(const FunctionApplication<Real>& app) requires Same<T, Real> { this->count_nodes(app.argument); }
-    Void operator()(const FunctionApplication<RealVector>& app) requires Same<T, Real> { this->count_nodes(app.argument); }
+    Void operator()(const FunctionApplication<Real>& app)
+        requires Same<T, Real>
+    { this->count_nodes(app.argument); }
+    Void operator()(const FunctionApplication<RealVector>& app)
+        requires Same<T, Real>
+    { this->count_nodes(app.argument); }
     Void operator()(const ConstantExpressionNode<T>&) {}
     Void operator()(const VariableExpressionNode<T>&) {}
     Void operator()(const BinaryExpressionNode<T>& e) {
