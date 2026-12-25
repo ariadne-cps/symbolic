@@ -1027,8 +1027,12 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EQUAL(to_string(min(x, sub(y, z))), "min(x,y-z)");
         ARIADNE_TESTING_EXPECT_EQUAL(to_string(sub(x, max(y, z))), "x-max(y,z)");
         ARIADNE_TESTING_EXPECT_EQUAL(to_string(tanh(x)), "tanh(x)");
-        ARIADNE_TESTING_PROVE(identical(sigmoid(x), rec(1 + exp(-x))));
-        ARIADNE_TESTING_PROVE(identical(softplus(x), log(1 + exp(x))));
+        ARIADNE_TESTING_EXPECT_EQUAL(to_string(sigmoid(x)), "sigmoid(x)");
+        ARIADNE_TESTING_EXPECT_EQUAL(to_string(softplus(x)), "softplus(x)");
+        ARIADNE_TESTING_EXPECT_EQUAL(sigmoid(x).op().code(), OperatorCode::SIGMOID);
+        ARIADNE_TESTING_EXPECT_EQUAL(softplus(x).op().code(), OperatorCode::SOFTPLUS);
+        ARIADNE_TESTING_PROVE(not identical(sigmoid(x), rec(1 + exp(-x))));
+        ARIADNE_TESTING_PROVE(not identical(softplus(x), log(1 + exp(x))));
         ARIADNE_TESTING_NOTE("Executing: to_string(neg(RealExpression(2)))");
         to_string(neg(RealExpression(2)));
         ARIADNE_TESTING_NOTE("Executing: to_string(mul(div(x,y),z))");
@@ -1176,14 +1180,14 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
             1 - sqr(tanh(x))));
         ARIADNE_TESTING_PROVE(identical(
             simplify(derivative(sigmoid(x), x)),
-            simplify(derivative(rec(1 + exp(-x)), x))));
+            sigmoid(x) * (1 - sigmoid(x))));
         ARIADNE_TESTING_PROVE(identical(
             simplify(derivative(softplus(x), x)),
-            simplify(derivative(log(1 + exp(x)), x))));
+            sigmoid(x)));
         ARIADNE_TESTING_PROVE(identical(
-            simplify(sigmoid(x)), simplify(rec(1 + exp(-x)))));
+            simplify(sigmoid(x + 0)), sigmoid(x)));
         ARIADNE_TESTING_PROVE(identical(
-            simplify(softplus(x)), simplify(log(1 + exp(x)))));
+            simplify(softplus(x + 0)), softplus(x)));
         Map<Identifier, Real> at_zero;
         at_zero[x.name()] = Real(0);
         // Real equality is structural, not numerical: evaluate() may
@@ -1608,6 +1612,10 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(not is_affine_in(sigmoid(x), {x}));
         ARIADNE_TESTING_PROVE(not is_affine_in(softplus(x), {x}));
         ARIADNE_TESTING_PROVE(is_affine_in(tanh(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_affine_in(sigmoid(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_affine_in(softplus(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_affine_in(sigmoid(y), {x}));
+        ARIADNE_TESTING_PROVE(is_affine_in(softplus(y), {x}));
         ARIADNE_TESTING_PROVE(is_affine_in(max(RealExpression(1), RealExpression(2)), {x}));
         ARIADNE_TESTING_PROVE(not is_affine_in(max(RealExpression(x), RealExpression(2)), {x}));
         ARIADNE_TESTING_PROVE(is_affine_in(min(RealExpression(1), RealExpression(2)), {x}));
@@ -1667,6 +1675,10 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(not is_polynomial_in(sigmoid(x), {x}));
         ARIADNE_TESTING_PROVE(not is_polynomial_in(softplus(x), {x}));
         ARIADNE_TESTING_PROVE(is_polynomial_in(tanh(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_polynomial_in(sigmoid(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_polynomial_in(softplus(RealExpression(2)), {x}));
+        ARIADNE_TESTING_PROVE(is_polynomial_in(sigmoid(y), {x}));
+        ARIADNE_TESTING_PROVE(is_polynomial_in(softplus(y), {x}));
         ARIADNE_TESTING_PROVE(is_polynomial_in((x + y) * (x - y), {x, y}));
         ARIADNE_TESTING_PROVE(not is_polynomial_in(x / (x + y), {x, y}));
         ARIADNE_TESTING_PROVE(not is_polynomial_in(RealExpression(y) + sin(RealExpression(x)), {x, y}));
@@ -1814,6 +1826,46 @@ class TestExpression : public Ariadne::Testing::ContextFixture {
         before(pos(vector_a)[0], neg(vector_a)[0]);
     }
 
+    //! \brief Retain native activation nodes through Formula, Procedure and evaluation.
+    Void test_native_activation_dispatch() {
+        const RealSpace space({x});
+        const RealExpression variable(x);
+        const auto check = [this, &space, &variable](auto op) {
+            const RealExpression expression = op(variable);
+            const auto formula = make_formula(expression, space);
+            ARIADNE_TESTING_EXPECT_EQUAL(expression.op().code(), op.code());
+            ARIADNE_TESTING_EXPECT_EQUAL(count_nodes(expression), 2u);
+            ARIADNE_TESTING_EXPECT_EQUAL(formula.code(), op.code());
+            const EffectiveProcedure procedure(1u, formula);
+            ARIADNE_TESTING_EXPECT_EQUAL(procedure._instructions.size(), 2u);
+            const auto function = make_function(space, expression);
+            const auto derived = make_function(space, simplify(derivative(expression, x)));
+            const auto check_precision = [&](auto precision) {
+                using B = FloatBounds<decltype(precision)>;
+                for (Int sample: {-1000, -1, 0, 1, 1000}) {
+                    const B input(sample, precision);
+                    const Vector<B> point{input};
+                    const B expected = op(input);
+                    ARIADNE_TESTING_EXPECT_SAME(evaluate(procedure, point), expected);
+                    ARIADNE_TESTING_EXPECT_SAME(function(point), expected);
+                    Map<Identifier, Real> values;
+                    values[x.name()] = Real(sample);
+                    const auto from_expression = evaluate(expression, values).get(precision);
+                    const auto from_native_real = op(Real(sample)).get(precision);
+                    ARIADNE_TESTING_EXPECT_SAME(from_expression, from_native_real);
+                }
+                const Vector<B> zero_point{B(0, precision)};
+                const B exact_derivative = op.derivative(zero_point[0u]);
+                ARIADNE_TESTING_EXPECT_SAME(derived(zero_point), exact_derivative);
+            };
+            check_precision(DoublePrecision());
+            check_precision(MultiplePrecision(128u));
+        };
+        check(Tanh{});
+        check(Sigmoid{});
+        check(Softplus{});
+    }
+
     Void test_function() {
         // Test to ensure that constants are handled correctly.
         // Inputs and polynomial results are exact dyadics; check same().
@@ -1897,6 +1949,7 @@ int main(int argc, char **argv) {
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_is_additive_in);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_is_affine_in);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_is_polynomial_in);
+    ARIADNE_TESTING_ADD_TEST(TestExpression, test_native_activation_dispatch);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_function);
     ARIADNE_TESTING_ADD_TEST(TestExpression, test_vector_expression);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

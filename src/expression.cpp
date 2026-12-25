@@ -278,14 +278,11 @@ Expression<Real> tan(const Expression<Real>& e) {
 Expression<Real> tanh(const Expression<Real>& e) {
     return make_expression<Real>(Tanh(), e);
 }
-// The elementary numerical activations are defined in Numeric. These are
-// symbolic compositions of existing Expression<Real> elementary operators,
-// not reimplementations of numeric sigmoid or softplus.
 Expression<Real> sigmoid(const Expression<Real>& e) {
-    return rec(Expression<Real>(1) + exp(-e));
+    return make_expression<Real>(Sigmoid(), e);
 }
 Expression<Real> softplus(const Expression<Real>& e) {
-    return log(Expression<Real>(1) + exp(e));
+    return make_expression<Real>(Softplus(), e);
 }
 Expression<Real> asin(const Expression<Real>& e) {
     return make_expression<Real>(Asin(), e);

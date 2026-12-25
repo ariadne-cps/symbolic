@@ -281,9 +281,9 @@ struct DeclareExpressionOperations<Real> {
     friend Expression<Real> tan(const Expression<Real>& e);
     //! \related Expression \brief %Real hyperbolic tangent expression.
     friend Expression<Real> tanh(const Expression<Real>& e);
-    //! \related Expression \brief Logistic sigmoid, defined by real expressions.
+    //! \related Expression \brief Native logistic sigmoid expression.
     friend Expression<Real> sigmoid(const Expression<Real>& e);
-    //! \related Expression \brief Softplus, defined by real expressions.
+    //! \related Expression \brief Native softplus expression.
     friend Expression<Real> softplus(const Expression<Real>& e);
     //! \related Expression \brief %Real arc-sine expression.
     friend Expression<Real> asin(const Expression<Real>& e);

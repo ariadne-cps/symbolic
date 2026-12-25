@@ -974,6 +974,10 @@ inline Bool _is_affine_in_impl(Tan, const E& e, VARS const& vars) { return is_co
 template<class E, class VARS>
 inline Bool _is_affine_in_impl(Tanh, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
 template<class E, class VARS>
+inline Bool _is_affine_in_impl(Sigmoid, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
+template<class E, class VARS>
+inline Bool _is_affine_in_impl(Softplus, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
+template<class E, class VARS>
 inline Bool _is_affine_in_impl(Abs, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
 template<class E, class VARS>
 inline Bool _is_affine_in_impl(Sqr, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
@@ -1096,6 +1100,10 @@ template<class E, class VARS>
 inline Bool _is_polynomial_in_impl(Tan, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
 template<class E, class VARS>
 inline Bool _is_polynomial_in_impl(Tanh, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
+template<class E, class VARS>
+inline Bool _is_polynomial_in_impl(Sigmoid, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
+template<class E, class VARS>
+inline Bool _is_polynomial_in_impl(Softplus, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
 template<class E, class VARS>
 inline Bool _is_polynomial_in_impl(Abs, const E& e, VARS const& vars) { return is_constant_in(e, vars); }
 template<class E, class VARS>
